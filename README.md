@@ -291,7 +291,7 @@ pqaudit uses four detection methods:
 - **L1 (AST)**: Tree-sitter parsing for JS/TS — detects actual imports, function calls, API usage (0.95-0.98 confidence)
 - **Dependency**: Manifest file scanning across npm, Cargo, Go, pip, and Gradle/Maven
 - **Certificate**: Decodes X.509 certificates (PEM and DER) and SPKI/PKCS#8 keys for key type, size and expiry. ML-DSA/ML-KEM/SLH-DSA keys are recognized by OID even where the local OpenSSL predates 3.5
-- **Network**: Live TLS/SSH endpoint probing for cipher suites, the negotiated TLS 1.3 key-exchange group, and certificate algorithms (100% confidence). The probe offers X25519MLKEM768 when Node is linked against OpenSSL ≥ 3.5 (Node 24+). TLS 1.3 with plain X25519 is reported as quantum-vulnerable (harvest now, decrypt later)
+- **Network**: Live TLS/SSH endpoint probing for cipher suites, the negotiated TLS 1.3 key-exchange group, and certificate algorithms (100% confidence). The probe offers X25519MLKEM768 when Node is linked against OpenSSL ≥ 3.5 (Node 24+). TLS 1.3 with plain X25519 is reported as quantum-vulnerable (harvest now, decrypt later). Use Node 24+ for network scans: Node 22 can negotiate the hybrid group, but it can't report the group's name, so the result is shown as unconfirmed
 
 Planned:
 

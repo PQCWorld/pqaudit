@@ -21,3 +21,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run test:run
+        env:
+          # Node 24 ships OpenSSL ≥ 3.5 and names hybrid TLS groups: the live
+          # X25519MLKEM768 handshake test must run there, not skip
+          PQAUDIT_REQUIRE_PQ_TLS: ${{ matrix.node-version == 24 && '1' || '' }}

@@ -180,7 +180,9 @@ export function certificateFinding(
 ): Finding | null {
   let a: KeyAnalysis | null;
   try {
-    a = analyzeKey(cert.publicKey);
+    // Node 22 + OpenSSL 3.5 decodes ML-DSA keys but leaves asymmetricKeyType
+    // undefined, so an unnamed key falls through to the OID lookup as well
+    a = analyzeKey(cert.publicKey) ?? analyzeDerOid(cert.raw);
   } catch {
     // Key type unknown to this OpenSSL build (e.g. ML-DSA before OpenSSL 3.5)
     a = analyzeDerOid(cert.raw);
@@ -231,11 +233,12 @@ export function scanCertificates(content: string, relativePath: string): Finding
       } else {
         // PUBLIC KEY (SPKI) or unencrypted PRIVATE KEY (PKCS#8): derive the
         // public key so private material never leaves this scope.
+        const der = Buffer.from(body.replace(/\s+/g, ""), "base64");
         let a: KeyAnalysis | null;
         try {
-          a = analyzeKey(createPublicKey(pem));
+          a = analyzeKey(createPublicKey(pem)) ?? analyzeDerOid(der);
         } catch {
-          a = analyzeDerOid(Buffer.from(body.replace(/\s+/g, ""), "base64"));
+          a = analyzeDerOid(der);
         }
         if (!a) continue;
         const kind = label === "PRIVATE KEY" ? "private key" : "public key";

@@ -120,7 +120,24 @@ export function classifyKeyExchange(
     };
   }
 
-  const group = groupName ?? "an unidentified group";
+  // Node < 24 reports an empty object for groups it cannot describe — which
+  // includes the hybrid ML-KEM groups its bundled OpenSSL 3.5 negotiates.
+  // Classical groups (X25519, P-256) are always named, so an unnamed group
+  // after offering PQ is most likely hybrid; never claim "no PQ support".
+  if (!groupName) {
+    return {
+      ...base,
+      description: pqOffered
+        ? "TLS 1.3 key-exchange group not reported by this Node.js version (most likely the offered hybrid X25519MLKEM768 — classical groups are always named); run with Node ≥ 24 to confirm"
+        : "TLS 1.3 key-exchange group could not be determined",
+      severity: "low",
+      algorithm: "Unknown TLS group",
+      replacement: null,
+      confidence: 0.5,
+    };
+  }
+
+  const group = groupName;
   return {
     ...base,
     description: pqOffered
