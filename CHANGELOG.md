@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.6.0](https://github.com/PQCWorld/pqaudit/compare/v0.5.0...v0.6.0) (2026-12-03)
+
+
+### Features
+
+* flag smallest ML-KEM/ML-DSA parameter sets and Classic McEliece ([426b1f6](https://github.com/PQCWorld/pqaudit/commit/426b1f6b54fb0686deea1f35f526ab2846f01fb7))
+* PQC 2026 detection update, certificate scanning and compliance presets ([f8907cf](https://github.com/PQCWorld/pqaudit/commit/f8907cf1d3f1dc49e57633d169edf06ba8d37120))
+* read SSH KEXINIT to detect post-quantum key exchange support ([56f23a9](https://github.com/PQCWorld/pqaudit/commit/56f23a9a3052b19c45c057cc7d029375ed4c16fa))
+
+
+### Bug Fixes
+
+* classify generateKeyPairSync('ec') as ECDSA and createHash('sha384') as SHA-384 ([f8907cf](https://github.com/PQCWorld/pqaudit/commit/f8907cf1d3f1dc49e57633d169edf06ba8d37120))
+* detect RSA-SHA256 and other RSA digest names as RSA signatures ([f8907cf](https://github.com/PQCWorld/pqaudit/commit/f8907cf1d3f1dc49e57633d169edf06ba8d37120)), closes [#13](https://github.com/PQCWorld/pqaudit/issues/13)
+* Ed448 certificates and TLS 1.3 with classical key exchange are quantum-vulnerable ([f8907cf](https://github.com/PQCWorld/pqaudit/commit/f8907cf1d3f1dc49e57633d169edf06ba8d37120))
+* policy algorithm matching uses token boundaries so SHA-3 no longer matches SHA-384 ([f8907cf](https://github.com/PQCWorld/pqaudit/commit/f8907cf1d3f1dc49e57633d169edf06ba8d37120))
+* recognise PQ keys Node 22 decodes but cannot name; add live hybrid TLS test ([5d1144d](https://github.com/PQCWorld/pqaudit/commit/5d1144d973f2f746c74a2fb52c7338d3590866d2))
+* report version from package.json instead of hardcoded 0.1.0 ([f8907cf](https://github.com/PQCWorld/pqaudit/commit/f8907cf1d3f1dc49e57633d169edf06ba8d37120))
+* stop matching "des" inside words such as description and destroy ([f8907cf](https://github.com/PQCWorld/pqaudit/commit/f8907cf1d3f1dc49e57633d169edf06ba8d37120)), closes [#12](https://github.com/PQCWorld/pqaudit/issues/12)
+
+
+### Documentation
+
+* replace Why now with a dated PQC chronology ([18ea43b](https://github.com/PQCWorld/pqaudit/commit/18ea43b1def4a057e2410c64b24db583fa17dc66))
+
 ## [0.5.0](https://github.com/PQCWorld/pqaudit/compare/v0.4.0...v0.5.0) (2026-04-07)
 
 
