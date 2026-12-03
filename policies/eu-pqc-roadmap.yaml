@@ -34,3 +34,15 @@ policies:
     algorithm: ["Kyber", "Dilithium", "SPHINCS+"]
     action: warn
     message: "Use the standardized ML-KEM / ML-DSA / SLH-DSA"
+
+  - id: eu-classic-mceliece
+    description: "Classic McEliece (BSI advises against new deployments, Sep 2026)"
+    algorithm: Classic McEliece
+    action: warn
+    message: "BSI advises against new Classic McEliece deployments after 2026 cryptanalysis — use ML-KEM or FrodoKEM (HQC once standardized); keep existing use hybrid-only"
+
+  - id: eu-smallest-parameter-sets
+    description: "ML-KEM-512 / ML-DSA-44 (lowest security level)"
+    algorithm: [ML-KEM-512, ML-DSA-44]
+    action: warn
+    message: "After the Nov 2026 structured-lattice results, the CIRG review recommends the highest security level each application can support (ML-KEM-768/1024, ML-DSA-65/87)"
