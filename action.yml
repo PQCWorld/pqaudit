@@ -15,6 +15,10 @@ inputs:
     description: "Minimum severity to report"
     required: false
     default: "safe"
+  policy:
+    description: "Policy file or built-in preset (cnsa-2.0, nist-ir-8547, eu-pqc-roadmap)"
+    required: false
+    default: ""
   fail-on-findings:
     description: "Fail the action if critical/high findings exist"
     required: false
@@ -26,7 +30,7 @@ runs:
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: "20"
+        node-version: "24"
 
     - name: Run pqaudit
       shell: bash
@@ -35,6 +39,7 @@ runs:
           --format ${{ inputs.format }} \
           --severity ${{ inputs.severity }} \
           --output pqaudit-results.${{ inputs.format == 'sarif' && 'sarif' || inputs.format == 'cbom' && 'json' || inputs.format }} \
+          ${{ inputs.policy != '' && format('--policy {0}', inputs.policy) || '' }} \
           ${{ inputs.fail-on-findings == 'true' && '--ci' || '' }}
 
     - name: Upload SARIF

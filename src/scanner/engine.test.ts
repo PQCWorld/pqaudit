@@ -174,24 +174,28 @@ describe("scan engine", () => {
 
     // If there were duplicates in the full scan, we should see collapsed entries
     // Count duplicates in the full scan by ruleId + file
-    const keys = all.findings.map((f) => `${f.ruleId}\0${f.location.file}`);
+    const keys = all.findings.map((f) => `${f.ruleId}\0${f.location.file}\0${f.severity}`);
     const uniqueKeys = new Set(keys);
     const hasDuplicates = keys.length > uniqueKeys.size;
 
     if (hasDuplicates) {
       expect(withOccurrences.length).toBeGreaterThan(0);
 
-      // The sum of all occurrences should equal the original count
+      // The sum of all occurrences should equal the number of distinct
+      // locations (an AST and a regex hit on the same line count once)
       let totalOccurrences = 0;
       for (const f of deduped.findings) {
         totalOccurrences += f.occurrences ?? 1;
       }
-      expect(totalOccurrences).toBe(all.findings.length);
+      const distinctLocations = new Set(
+        all.findings.map((f) => `${f.ruleId}\0${f.location.file}\0${f.location.line}`),
+      );
+      expect(totalOccurrences).toBe(distinctLocations.size);
     }
 
-    // Each deduped finding should be unique by ruleId + file
+    // Each deduped finding should be unique by ruleId + file + severity
     const dedupedKeys = deduped.findings.map(
-      (f) => `${f.ruleId}\0${f.location.file}`,
+      (f) => `${f.ruleId}\0${f.location.file}\0${f.severity}`,
     );
     expect(new Set(dedupedKeys).size).toBe(dedupedKeys.length);
   });

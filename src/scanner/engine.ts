@@ -13,6 +13,7 @@ import type {
 import { loadRules } from "./rules.js";
 import { scanFile, getLanguage, isBinary } from "./file-scanner.js";
 import { scanFileAST } from "./ast-scanner.js";
+import { scanCertificates, scanDerCertificate } from "./certificate-scanner.js";
 import {
   scanNpmDependencies,
   scanCargoDependencies,
@@ -40,7 +41,7 @@ const DEFAULT_EXCLUDE = [
 ];
 
 const SOURCE_EXTENSIONS =
-  "**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,py,go,rs,java,kt,kts,cs,c,h,cpp,cc,hpp,swift,rb,php,toml,yaml,yml,json,xml,conf,cfg,ini,env,pem,crt,cer}";
+  "**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,py,go,rs,java,kt,kts,cs,c,h,cpp,cc,hpp,swift,rb,php,scala,dart,m,mm,ex,exs,sh,bash,zsh,ps1,tf,hcl,properties,pub,toml,yaml,yml,json,xml,conf,cfg,ini,env,pem,crt,cer,der,key}";
 
 /** Extensionless config files relevant to crypto/protocol detection */
 const CONFIG_FILE_NAMES = [
@@ -83,12 +84,23 @@ export async function scan(config: ScanConfig): Promise<ScanResult> {
     if (isBinary(file)) continue;
 
     const rel = relative(target, file);
-    let content: string;
+    let raw: Buffer;
     try {
-      content = readFileSync(file, "utf-8");
+      raw = readFileSync(file);
     } catch {
       continue;
     }
+
+    // Binary DER certificates: decode directly, nothing to regex-scan
+    if (/\.(?:der|cer|crt)$/i.test(file) && raw[0] === 0x30) {
+      allFindings.push(...scanDerCertificate(raw, rel));
+      continue;
+    }
+
+    const content = raw.toString("utf-8");
+
+    // X.509 certificates and generic PEM keys (any text file may embed them)
+    allFindings.push(...scanCertificates(content, rel));
 
     // Regex scan
     const fileFindings = scanFile(file, rel, rules, content);
@@ -190,7 +202,9 @@ function deduplicateFindings(findings: Finding[]): Finding[] {
   const groups = new Map<string, Finding[]>();
 
   for (const f of findings) {
-    const key = `${f.ruleId}\0${f.location.file}`;
+    // Severity is part of the key: one rule can yield a "low" fallback and a
+    // "critical" finding in the same file, and the critical must not be hidden
+    const key = `${f.ruleId}\0${f.location.file}\0${f.severity}`;
     const group = groups.get(key);
     if (group) {
       group.push(f);
@@ -204,8 +218,10 @@ function deduplicateFindings(findings: Finding[]): Finding[] {
     // Prefer the highest-confidence finding (AST > regex)
     group.sort((a, b) => b.confidence - a.confidence);
     const best = { ...group[0] };
-    if (group.length > 1) {
-      best.occurrences = group.length;
+    // Count distinct locations: AST and regex hits on one line are one occurrence
+    const distinct = new Set(group.map((f) => f.location.line ?? -1)).size;
+    if (distinct > 1) {
+      best.occurrences = distinct;
     }
     result.push(best);
   }

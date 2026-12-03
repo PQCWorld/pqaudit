@@ -10,7 +10,8 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
-    "rules"
+    "rules",
+    "policies"
   ],
   "scripts": {
     "build": "tsc && node scripts/copy-grammars.js",

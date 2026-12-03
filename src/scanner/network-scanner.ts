@@ -1,4 +1,6 @@
-import { connect as tlsConnect, type PeerCertificate } from "node:tls";
+import { connect as tlsConnect, type PeerCertificate, type TLSSocket } from "node:tls";
+import { X509Certificate } from "node:crypto";
+import { certificateFinding } from "./certificate-scanner.js";
 import { connect as netConnect } from "node:net";
 import type { EndpointSpec, Finding } from "../types.js";
 
@@ -17,7 +19,13 @@ export async function scanEndpoints(
   return results.flat();
 }
 
-/** Probe a TLS endpoint and inspect cipher suite, protocol, and certificate */
+/**
+ * Groups offered in the TLS handshake. X25519MLKEM768 needs OpenSSL ≥ 3.5
+ * (Node ≥ 24 builds); older builds reject it and we fall back to defaults.
+ */
+const PQ_GROUPS = "X25519MLKEM768:X25519:prime256v1:secp384r1";
+
+/** Probe a TLS endpoint and inspect cipher suite, protocol, key exchange and certificate */
 async function scanTLSEndpoint(
   host: string,
   port: number,
@@ -26,30 +34,45 @@ async function scanTLSEndpoint(
   return new Promise((resolve) => {
     const endpoint = `tls://${host}:${port}`;
     const findings: Finding[] = [];
+    const servername = /^[\d.]+$|:/.test(host) ? undefined : host;
 
-    const socket = tlsConnect(
-      { host, port, rejectUnauthorized: false, timeout },
-      () => {
-        // Protocol version
-        const protocol = socket.getProtocol() ?? "unknown";
-        findings.push(makeProtocolFinding(endpoint, protocol, socket.getCipher()?.name));
+    const onConnect = (socket: TLSSocket, pqOffered: boolean) => () => {
+      // Protocol version
+      const protocol = socket.getProtocol() ?? "unknown";
+      findings.push(makeProtocolFinding(endpoint, protocol, socket.getCipher()?.name));
 
-        // Cipher suite
-        const cipher = socket.getCipher();
-        if (cipher) {
-          findings.push(...makeCipherFindings(endpoint, cipher.name, protocol));
-        }
+      // Cipher suite (TLS ≤ 1.2 encodes the key exchange in the suite name)
+      const cipher = socket.getCipher();
+      if (cipher && protocol !== "TLSv1.3") {
+        findings.push(...makeCipherFindings(endpoint, cipher.name, protocol));
+      }
 
-        // Certificate
-        const cert = socket.getPeerCertificate();
-        if (cert && cert.subject) {
-          findings.push(...makeCertFindings(endpoint, cert, protocol));
-        }
+      // Negotiated key exchange group (TLS 1.3)
+      if (protocol === "TLSv1.3") {
+        const info = socket.getEphemeralKeyInfo() as { name?: string } | null;
+        findings.push(classifyKeyExchange(endpoint, info?.name, pqOffered));
+      }
 
-        socket.end();
-        resolve(findings);
-      },
-    );
+      // Certificate
+      const cert = socket.getPeerCertificate();
+      if (cert && cert.subject) {
+        findings.push(...makeCertFindings(endpoint, cert, protocol));
+      }
+
+      socket.end();
+      resolve(findings);
+    };
+
+    let socket: TLSSocket;
+    let pqOffered = true;
+    try {
+      socket = tlsConnect({ host, port, servername, rejectUnauthorized: false, timeout, ecdhCurve: PQ_GROUPS });
+    } catch {
+      // Local OpenSSL does not know the hybrid group
+      pqOffered = false;
+      socket = tlsConnect({ host, port, servername, rejectUnauthorized: false, timeout });
+    }
+    socket.once("secureConnect", onConnect(socket, pqOffered));
 
     socket.on("error", () => resolve([]));
     socket.on("timeout", () => {
@@ -63,6 +86,51 @@ async function scanTLSEndpoint(
       resolve(findings.length > 0 ? findings : []);
     }, timeout + 1000);
   });
+}
+
+/**
+ * Classify the TLS 1.3 key-exchange group. TLS 1.3 alone is not
+ * post-quantum: a session keyed with plain X25519 can be recorded today and
+ * decrypted once a large quantum computer exists ("harvest now, decrypt later").
+ */
+export function classifyKeyExchange(
+  endpoint: string,
+  groupName: string | undefined,
+  pqOffered: boolean,
+): Finding {
+  const base = {
+    ruleId: "NET_TLS_KEX",
+    category: "kem" as const,
+    effort: "moderate" as const,
+    detectionMethod: "network" as const,
+    location: { file: endpoint, snippet: `TLSv1.3 group ${groupName ?? "unknown"}` },
+  };
+
+  if (groupName && /MLKEM|KYBER/i.test(groupName)) {
+    const preStandard = /KYBER/i.test(groupName);
+    return {
+      ...base,
+      description: preStandard
+        ? `Pre-standard hybrid group ${groupName} negotiated — not interoperable with ML-KEM clients`
+        : `Hybrid post-quantum key exchange ${groupName} negotiated`,
+      severity: preStandard ? "low" : "safe",
+      algorithm: preStandard ? "Kyber (pre-standard)" : "Hybrid PQ KEM",
+      replacement: preStandard ? "X25519MLKEM768" : null,
+      confidence: 1.0,
+    };
+  }
+
+  const group = groupName ?? "an unidentified group";
+  return {
+    ...base,
+    description: pqOffered
+      ? `Classical key exchange (${group}) negotiated although X25519MLKEM768 was offered — the server does not support post-quantum key exchange; sessions are exposed to harvest-now-decrypt-later`
+      : `Classical key exchange (${group}) negotiated — this probe could not offer X25519MLKEM768 (local OpenSSL < 3.5; run with Node ≥ 24), so server PQ support is unknown`,
+    severity: pqOffered ? "critical" : "high",
+    algorithm: "ECDH",
+    replacement: "Enable the X25519MLKEM768 hybrid group (OpenSSL ≥ 3.5, BoringSSL, Go ≥ 1.24, rustls)",
+    confidence: pqOffered ? 1.0 : 0.7,
+  };
 }
 
 /** Probe an SSH endpoint and read the banner */
@@ -116,12 +184,12 @@ function makeProtocolFinding(
     ruleId: "NET_TLS_PROTOCOL",
     description: isVulnerable
       ? `${protocol} negotiated — key exchange is quantum-vulnerable`
-      : `${protocol} negotiated — uses ephemeral key exchange`,
+      : `${protocol} negotiated — prerequisite for post-quantum hybrid key exchange (see key exchange finding)`,
     severity: protocol === "TLSv1.3" ? "safe" : protocol === "TLSv1.2" ? "critical" : "critical",
     category: "protocol",
     algorithm: protocol,
     replacement: isVulnerable
-      ? "TLS 1.3 with post-quantum hybrid key exchange (e.g. X25519Kyber768)"
+      ? "TLS 1.3 with post-quantum hybrid key exchange (X25519MLKEM768)"
       : null,
     effort: "moderate",
     location: { file: endpoint, snippet },
@@ -160,7 +228,7 @@ function makeCipherFindings(
       severity: "critical",
       category: "kem",
       algorithm: "ECDH",
-      replacement: "Post-quantum hybrid key exchange (e.g. X25519Kyber768)",
+      replacement: "Post-quantum hybrid key exchange (X25519MLKEM768)",
       effort: "moderate",
       location: { file: endpoint, snippet },
       detectionMethod: "network",
@@ -177,34 +245,44 @@ function makeCertFindings(
   cert: PeerCertificate,
   protocol: string,
 ): Finding[] {
-  const findings: Finding[] = [];
+  // Preferred: decode the DER certificate for exact key type, size and expiry
+  if (cert.raw) {
+    try {
+      const f = certificateFinding(new X509Certificate(cert.raw), endpoint);
+      if (f) {
+        f.ruleId = "NET_TLS_CERT_KEY";
+        f.detectionMethod = "network";
+        f.confidence = 1.0;
+        f.effort = "complex";
+        f.location.snippet = `${f.location.snippet}, ${protocol}`;
+        return [f];
+      }
+    } catch {
+      // fall through to the heuristic
+    }
+  }
 
-  // Extract key algorithm from the public key info
-  const pubkey = cert.pubkey;
   const keyInfo = detectCertKeyAlgorithm(cert);
+  if (!keyInfo) return [];
 
-  if (keyInfo) {
-    const isVulnerable = keyInfo.algorithm !== "Ed448"; // all current cert key types are quantum-vulnerable
-    findings.push({
+  // RSA, ECDSA, Ed25519 and Ed448 are all broken by Shor's algorithm
+  return [
+    {
       ruleId: "NET_TLS_CERT_KEY",
-      description: `Certificate uses ${keyInfo.algorithm} ${keyInfo.bits ? keyInfo.bits + "-bit " : ""}key — ${isVulnerable ? "vulnerable to Shor's algorithm" : "quantum-resistant"}`,
-      severity: isVulnerable ? "critical" : "safe",
+      description: `Certificate uses ${keyInfo.algorithm} ${keyInfo.bits ? keyInfo.bits + "-bit " : ""}key — vulnerable to Shor's algorithm`,
+      severity: "critical",
       category: "signature",
       algorithm: keyInfo.algorithm,
-      replacement: isVulnerable
-        ? "Post-quantum certificate algorithms when available"
-        : null,
+      replacement: "Post-quantum (ML-DSA) or composite certificates as your CA supports them",
       effort: "complex",
       location: {
         file: endpoint,
         snippet: `${keyInfo.algorithm}${keyInfo.bits ? ` ${keyInfo.bits}-bit` : ""} key, ${protocol}`,
       },
       detectionMethod: "network",
-      confidence: 1.0,
-    });
-  }
-
-  return findings;
+      confidence: 0.8,
+    },
+  ];
 }
 
 /** Detect the certificate's public key algorithm and size */
@@ -246,7 +324,7 @@ function makeBannerFindings(endpoint: string, banner: string): Finding[] {
       severity: "high",
       category: "protocol",
       algorithm: "SSH",
-      replacement: "Enable post-quantum key exchange (e.g. sntrup761x25519-sha512@openssh.com)",
+      replacement: "Enable post-quantum key exchange: mlkem768x25519-sha256 (OpenSSH ≥ 9.9, default since 10.0)",
       effort: "moderate",
       location: { file: endpoint, snippet: banner },
       detectionMethod: "network",

@@ -5,7 +5,7 @@ export type Severity = "critical" | "high" | "medium" | "low" | "safe";
 export type CryptoCategory = "kem" | "signature" | "hash" | "symmetric" | "protocol" | "kdf";
 
 /** How the finding was detected */
-export type DetectionMethod = "regex" | "ast" | "dependency" | "network";
+export type DetectionMethod = "regex" | "ast" | "dependency" | "network" | "certificate";
 
 /** Migration effort required */
 export type MigrationEffort = "trivial" | "moderate" | "complex" | "breaking";
@@ -67,6 +67,11 @@ export interface DetectionRule {
   languages: string[];
   /** Regex patterns to match */
   patterns: string[];
+  /**
+   * Match patterns case-sensitively (default: false). Use for short acronyms
+   * like "DES" that would otherwise match ordinary words ("description").
+   */
+  caseSensitive?: boolean;
 }
 
 /** Scan configuration */
@@ -145,6 +150,14 @@ export interface Policy {
   deadline?: string;
   /** Human-readable violation message */
   message?: string;
+  /** ISO date — a "warn" policy escalates to "block" from this date on */
+  block_after?: string;
+  /**
+   * Also evaluate "safe"-severity findings (default: false). Needed for
+   * suites such as CNSA 2.0 that reject some quantum-resistant choices
+   * (e.g. SHA-256, ML-KEM-768).
+   */
+  include_safe?: boolean;
 }
 
 /** A policy violation tied to a specific finding */

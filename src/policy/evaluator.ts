@@ -9,15 +9,16 @@ export function evaluatePolicies(
   const now = new Date();
 
   for (const finding of findings) {
-    // Skip safe findings — policies target vulnerabilities
-    if (finding.severity === "safe") continue;
-
     for (const policy of policies) {
+      // Safe findings only count for policies that opt in (e.g. CNSA 2.0
+      // rejects SHA-256 even though it is quantum-resistant)
+      if (finding.severity === "safe" && !policy.include_safe) continue;
+
       if (matches(policy, finding, now)) {
         violations.push({
           policyId: policy.id,
           description: policy.description ?? policy.id,
-          action: policy.action,
+          action: effectiveAction(policy, now),
           finding,
           message: policy.message ?? `Violates policy "${policy.id}"`,
           deadline: policy.deadline,
@@ -27,6 +28,23 @@ export function evaluatePolicies(
   }
 
   return violations;
+}
+
+/**
+ * Case-insensitive token match: "RSA" matches "RSA/ECDSA/DSA" and
+ * "secp256k1 (ECDSA)" matches "ECDSA", but "SHA-3" does not match "SHA-384".
+ */
+export function algorithmMatches(findingAlgorithm: string, policyAlgorithm: string): boolean {
+  const escaped = policyAlgorithm.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(
+    findingAlgorithm.toLowerCase(),
+  );
+}
+
+/** A "warn" policy with block_after escalates to "block" from that date */
+export function effectiveAction(policy: Policy, now: Date): "warn" | "block" {
+  if (policy.block_after && now >= new Date(policy.block_after)) return "block";
+  return policy.action;
 }
 
 function matches(policy: Policy, finding: Finding, now: Date): boolean {
@@ -44,7 +62,7 @@ function matches(policy: Policy, finding: Finding, now: Date): boolean {
   // Algorithm filter
   if (policy.algorithm) {
     const algos = Array.isArray(policy.algorithm) ? policy.algorithm : [policy.algorithm];
-    if (!algos.some((a) => finding.algorithm.toLowerCase().includes(a.toLowerCase()))) {
+    if (!algos.some((a) => algorithmMatches(finding.algorithm, a))) {
       return false;
     }
   }

@@ -6,6 +6,7 @@ import {
   CRYPTO_CALL_PATTERNS,
   METHOD_CALL_PATTERNS,
 } from "./ast-patterns.js";
+import { isSuppressed } from "./suppress.js";
 
 let initPromise: Promise<boolean> | null = null;
 let jsParser: ParserType | null = null;
@@ -260,7 +261,13 @@ function checkCryptoCall(
     const argValue = extractString(firstArg);
     if (!argValue) continue;
 
-    if (pattern.algorithmArgs.some((a) => argValue.toLowerCase().startsWith(a.toLowerCase()))) {
+    const arg = argValue.toLowerCase();
+    const hit = pattern.algorithmArgs.some((a) =>
+      pattern.match === "contains"
+        ? arg.includes(a.toLowerCase())
+        : arg.startsWith(a.toLowerCase()),
+    );
+    if (hit) {
       const rule = ruleMap.get(pattern.ruleId);
       if (rule) {
         findings.push(makeFinding(node, relativePath, rule, pattern.confidence, lines));
@@ -373,5 +380,7 @@ export async function scanFileAST(
 
   walkTree(tree.rootNode, relativePath, ruleMap, lines, findings);
 
-  return findings;
+  return findings.filter(
+    (f) => !isSuppressed(lines, (f.location.line ?? 1) - 1, f.ruleId),
+  );
 }

@@ -18,20 +18,51 @@ export function loadRules(rulesPath?: string): DetectionRule[] {
     if (!rule.id || !rule.patterns?.length) {
       throw new Error(`Invalid rule: missing id or patterns in ${path}`);
     }
+    rule.languages ??= [];
+    for (const p of rule.patterns) {
+      try {
+        new RegExp(stripInlineFlag(p));
+      } catch (err) {
+        throw new Error(
+          `Invalid regex in rule ${rule.id} (${path}): ${p} — ${(err as Error).message}`,
+        );
+      }
+    }
   }
 
   return parsed;
 }
 
+const INLINE_I = "(?i)";
+
+function stripInlineFlag(pattern: string): string {
+  return pattern.startsWith(INLINE_I) ? pattern.slice(INLINE_I.length) : pattern;
+}
+
+const compiledCache = new WeakMap<DetectionRule[], Map<DetectionRule, RegExp[]>>();
+
+/**
+ * Compile rule patterns to global regexes. Results are cached per rules array,
+ * so scanning many files with the same rule set compiles each pattern once.
+ */
 export function compilePatterns(
   rules: DetectionRule[],
 ): Map<DetectionRule, RegExp[]> {
-  const compiled = new Map<DetectionRule, RegExp[]>();
+  const cached = compiledCache.get(rules);
+  if (cached) return cached;
 
+  const compiled = new Map<DetectionRule, RegExp[]>();
   for (const rule of rules) {
-    const regexes = rule.patterns.map((p) => new RegExp(p, "gi"));
-    compiled.set(rule, regexes);
+    const flags = rule.caseSensitive ? "g" : "gi";
+    compiled.set(
+      rule,
+      rule.patterns.map((p) =>
+        // "(?i)" prefix: case-insensitive pattern inside a caseSensitive rule
+        p.startsWith(INLINE_I) ? new RegExp(stripInlineFlag(p), "gi") : new RegExp(p, flags),
+      ),
+    );
   }
 
+  compiledCache.set(rules, compiled);
   return compiled;
 }

@@ -1,0 +1,36 @@
+# EU Coordinated Implementation Roadmap for the Transition to Post-Quantum
+# Cryptography (NIS Cooperation Group, June 2025)
+#
+# Usage:  pqaudit --policy eu-pqc-roadmap --ci
+#
+# Milestones:
+#   end-2026  every Member State has started the transition (inventory, CBOM,
+#             national roadmaps). `pqaudit --format cbom` covers the inventory step
+#   end-2030  high-risk use cases (critical infrastructure: energy, health,
+#             finance, transport, water) migrated — this preset blocks from 2031
+#   end-2035  as many systems as feasible migrated
+#
+# Verify against https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography
+# and your national authority (BSI, ANSSI, NCSC-NL, ...), and copy/edit for your org.
+# Systems outside the high-risk tier can move block_after to 2036-01-01.
+
+policies:
+  - id: eu-quantum-vulnerable
+    description: "Quantum-vulnerable public-key algorithm (EU PQC roadmap)"
+    severity: critical
+    category: [kem, signature]
+    action: warn
+    block_after: 2031-01-01
+    message: "High-risk use cases must be migrated by end-2030 under the EU PQC roadmap — use ML-KEM / ML-DSA, hybrid where national guidance requires it"
+
+  - id: eu-legacy
+    description: "Classically broken algorithms"
+    algorithm: [MD5, SHA-1, 3DES]
+    action: block
+    message: "Classically broken — replace regardless of the quantum timeline"
+
+  - id: eu-pre-standard-pqc
+    description: "Pre-standard PQC (round-3 Kyber / Dilithium / SPHINCS+)"
+    algorithm: ["Kyber", "Dilithium", "SPHINCS+"]
+    action: warn
+    message: "Use the standardized ML-KEM / ML-DSA / SLH-DSA"

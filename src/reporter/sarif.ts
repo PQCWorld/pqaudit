@@ -1,4 +1,5 @@
 import type { Finding, ScanResult, Severity } from "../types.js";
+import { VERSION } from "../version.js";
 
 /**
  * Generate SARIF output for GitHub Code Scanning integration
@@ -16,7 +17,7 @@ export function formatSarif(result: ScanResult): string {
         tool: {
           driver: {
             name: "pqaudit",
-            version: "0.1.0",
+            version: VERSION,
             informationUri: "https://github.com/PQCWorld/pqaudit",
             rules: rules.map((r) => ({
               id: r.ruleId,
