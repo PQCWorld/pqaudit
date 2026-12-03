@@ -11,9 +11,45 @@ Scan codebases for quantum-vulnerable cryptography. Get a clear picture of what 
 
 pqaudit detects usage of RSA, ECDSA, Ed25519, ECDH, DH, and other algorithms broken by Shor's algorithm. It also identifies already-migrated PQC usage (ML-KEM, ML-DSA, SLH-DSA) so you can track migration progress. Output as human-readable text, JSON, [CycloneDX CBOM](https://cyclonedx.org/capabilities/cbom/), [SARIF](https://sarifweb.azurewebsites.net/) for GitHub Code Scanning, or a self-contained HTML report.
 
-## Why now
+## Chronology: why migrate now
 
-On March 31, 2026, Google published research showing that breaking ECDSA-256 requires [20x fewer qubits than previously estimated](https://research.google/blog/safeguarding-cryptocurrency-by-disclosing-quantum-vulnerabilities-responsibly/) — roughly 1,200 logical qubits and under 500,000 physical qubits. NSA's CNSA 2.0 requires new national security system acquisitions to be compliant from January 1, 2027. NIST IR 8547 (final, October 2026) deprecates all quantum-vulnerable public-key algorithms after 2030 and disallows them after 2035, and the EU roadmap expects high-risk systems migrated by end-2030. Meanwhile hybrid ML-KEM key exchange is already the default in OpenSSL 3.5, OpenSSH 10, Go 1.24 and every major browser. The migration window is open but closing.
+*Last updated: December 4, 2026.*
+
+### The last few weeks
+
+- **Dec 3, 2026: Cloudflare moves its "fully post-quantum" target from 2029 to 2027.** It cites the U.S. government statement from the day before and "AI-accelerated research". 73% of human connections to its network already use post-quantum encryption, and in 2027 it will require critical vendors to use post-quantum cryptography to protect its data. [Cloudflare](https://blog.cloudflare.com/project-quantum-leap)
+- **Dec 2, 2026: NSA, CISA and ONCD issue a joint warning.** They say recent AI-driven advances in cryptanalysis "do not present an immediate and widespread threat" to current cryptography. NSA nonetheless urges agencies and contractors running National Security Systems to "immediately accelerate" their move to post-quantum cryptography. [The Record](https://therecord.media/cisa-oncd-nsa-cryptography-warnings-quantum-resistance-guidance), [Breaking Defense](https://breakingdefense.com/2026/12/nsa-urges-immediate-shift-to-post-quantum-encryption-for-national-security-systems/), [CISA](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities)
+- **Dec 2, 2026: Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI and Oracle back that call.** Their joint statement urges organizations to adopt NIST's post-quantum standards and "accelerate the migration as soon as possible". [Joint statement](https://www.anthropic.com/news/joint-statement-post-quantum-cryptography)
+- **Nov 30, 2026: Anthropic publishes a theoretical quantum attack on structured lattices.** Structured lattices are the math under ML-KEM and ML-DSA. The algorithm is faster than earlier methods only at very large key sizes, and Anthropic says it has no "practical, real-world consequences for today's security systems". Anthropic still calls ML-KEM and ML-DSA "two of the strongest public key algorithms available", but says the results "lower our long-term confidence in structured lattices". [MIT Technology Review](https://www.technologyreview.com/2026/12/01/1150237/anthropics-bombshell-cryptography-breakthrough-is-kind-of-fine-actually/), [The Block](https://www.theblock.co/news/ecosystems/2026-12-01-a-complete-nothingburger-anthropic-releases-lattice-cryptography-research-says-findings-pose-no-practical-threat-today-448218)
+- **Nov 25, 2026: The European Commission proposes the Quantum Act.** For public administrations covered by NIS2, digital procurement would have to be post-quantum six months after the Act enters into force. Where no suitable PQC solution exists, the buyer needs a documented migration plan. [European Commission](https://digital-strategy.ec.europa.eu/en/policies/quantum-act)
+- **Oct 27, 2026: NIST finalizes IR 8547.** Every quantum-vulnerable public-key algorithm (RSA, ECDSA, EdDSA, ECDH, DH) is deprecated after 2030 and disallowed after 2035, at any key size. The 2024 draft's exemption for RSA-3072, P-256 and Ed25519 was dropped. [NIST](https://csrc.nist.gov/pubs/ir/8547)
+
+### How we got here
+
+- **Aug 2024:** NIST publishes FIPS 203 (ML-KEM), FIPS 204 (ML-DSA) and FIPS 205 (SLH-DSA).
+- **Mar 2025:** NIST selects HQC, a code-based KEM that doesn't use lattices, as a backup to ML-KEM.
+- **Apr 2025:** OpenSSL 3.5 and OpenSSH 10.0 ship hybrid ML-KEM key exchange on by default. Chrome and Firefox already negotiate X25519MLKEM768, and Safari follows with iOS/macOS 26 in Sep 2025.
+- **Jun 2025:** The EU roadmap: every Member State starts migrating by end-2026, with high-risk systems done by end-2030.
+- **Mar 31, 2026:** Google estimates that breaking ECDSA-256 takes [20x fewer qubits than previously thought](https://research.google/blog/safeguarding-cryptocurrency-by-disclosing-quantum-vulnerabilities-responsibly/): about 1,200 logical qubits.
+- **Jun 22, 2026:** U.S. Executive Order 14412 requires federal high-value and high-impact systems to use post-quantum key establishment by Dec 31, 2030 and post-quantum signatures by Dec 31, 2031. Contractors follow through a FAR rule. [Cloudflare analysis](https://blog.cloudflare.com/post-quantum-eo-2026)
+
+### What's next
+
+| Date | Milestone |
+|------|-----------|
+| **Jan 1, 2027** | CNSA 2.0: new National Security System acquisitions must be compliant |
+| **2027** | Cloudflare fully post-quantum; EU Quantum Act PQC procurement rule (6 months after entry into force) |
+| **Dec 31, 2030** | EO 14412 key-establishment deadline; EU high-risk systems migrated; NIST deprecation of RSA/ECC |
+| **Dec 31, 2031** | EO 14412 signature deadline |
+| **2035** | NIST disallows RSA/ECC; CNSA 2.0 complete |
+
+### Why this means converting now
+
+- **Data recorded today can be decrypted later.** Traffic protected by RSA or ECDH key exchange can be stored now and decrypted once a large quantum computer exists ("harvest now, decrypt later"). The key-exchange migration protects data you are sending today, so it can't wait for that computer to appear.
+- **The deadlines now carry legal and contractual weight.** In four weeks CNSA 2.0 starts gating National Security System procurement. The federal 2030/2031 deadlines and the EU procurement rule follow, and Cloudflare-style vendor mandates pass the requirement down supply chains to companies that never dealt with government guidance. `pqaudit --policy cnsa-2.0` (or `nist-ir-8547`, `eu-pqc-roadmap`) checks your code against these dates.
+- **Attack estimates keep falling, and AI is speeding up the research.** Qubit estimates for breaking RSA and ECC have dropped repeatedly. Both governments and vendors now cite AI-assisted cryptanalysis as a reason to move faster.
+- **The new algorithms won't be the last change, so you need an inventory.** The Anthropic result doesn't break ML-KEM, but it shows that confidence in specific math can shift. Hybrid schemes (X25519MLKEM768) and backups that don't rely on lattices (HQC, SLH-DSA, LMS/XMSS) hedge against that. The lasting defense is knowing where every algorithm lives so you can swap it again. That inventory is the CBOM (`pqaudit --format cbom`).
+- **The tools are ready.** Hybrid key exchange is already the default in OpenSSL 3.5, OpenSSH 10, Go 1.24 and every major browser. Most of the time, migrating means upgrading and changing configuration, not new cryptographic engineering. `pqaudit` shows which code, configs, certificates and endpoints still lag behind.
 
 ## Install
 
@@ -312,6 +348,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on submitting rules, bug f
 - [NIST FIPS 204 — ML-DSA](https://csrc.nist.gov/pubs/fips/204/final)
 - [NIST FIPS 205 — SLH-DSA](https://csrc.nist.gov/pubs/fips/205/final)
 - [NIST IR 8547 — Transition to PQC Standards](https://csrc.nist.gov/pubs/ir/8547)
+- [Joint statement on post-quantum cryptography (Dec 2026)](https://www.anthropic.com/news/joint-statement-post-quantum-cryptography)
+- [CISA/NSA/ONCD joint statement (Dec 2026)](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities)
+- [Cloudflare — Project Quantum Leap (Dec 2026)](https://blog.cloudflare.com/project-quantum-leap)
+- [EU Quantum Act](https://digital-strategy.ec.europa.eu/en/policies/quantum-act)
 - [EU Coordinated Implementation Roadmap for PQC](https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography)
 - [OpenSSH post-quantum cryptography](https://www.openssh.com/pq.html)
 - [NSA CNSA 2.0 Timeline](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF)
