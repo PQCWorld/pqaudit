@@ -15,10 +15,11 @@ jobs:
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
     steps:
+      # No release-type input: the action then reads release-please-config.json
+      # and .release-please-manifest.json, so the configured changelog
+      # sections (e.g. Documentation) are applied
       - uses: googleapis/release-please-action@v4
         id: release
-        with:
-          release-type: node
 
   publish:
     needs: release-please
@@ -28,12 +29,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - run: npm run build
+      # Same test environment as CI, so a published release always passed
+      # the live hybrid-TLS and real-sshd interop tests
+      - name: Install OpenSSH server (real-sshd interop tests)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends openssh-server
+          sudo mkdir -p /run/sshd
       - run: npm run test:run
+        env:
+          PQAUDIT_REQUIRE_PQ_TLS: "1"
+          PQAUDIT_REQUIRE_SSHD: "1"
       - run: npm publish --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
