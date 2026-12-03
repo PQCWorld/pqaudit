@@ -157,7 +157,7 @@ Leave out the rule IDs to suppress every rule on that line. Text after `--` is a
 |-----------|--------|-------------|
 | AES-128 | Grover reduces to 64-bit | AES-256 |
 | TLS 1.0/1.1, SSLv3 | Deprecated protocols | TLS 1.3 |
-| SSH (detected via network) | DH/ECDH key exchange | PQ hybrid key exchange |
+| SSH server (network) that offers no PQ key exchange, or whose offer couldn't be read | DH/ECDH key exchange | mlkem768x25519-sha256 |
 
 ### Low (review)
 
@@ -275,11 +275,16 @@ pqaudit --scan-endpoint api.example.com:443 --scan-endpoint git.example.com:22
 **TLS endpoints** (any port, or specify `tls://host:port`):
 - Negotiated protocol version (TLS 1.2 vs 1.3)
 - Cipher suite key exchange (RSA static, ECDHE — both quantum-vulnerable)
-- Certificate public key algorithm and size (RSA, ECDSA)
+- Negotiated TLS 1.3 key-exchange group: hybrid `X25519MLKEM768` vs. classical X25519/P-256
+- Certificate public key algorithm, size and expiry (RSA, ECDSA, Ed25519, ML-DSA)
 
 **SSH endpoints** (port 22 auto-detected, or specify `ssh://host:port`):
-- Server banner detection (OpenSSH, etc.)
-- Flags quantum-vulnerable DH/ECDH key exchange
+- Reads the server's algorithm offer (`SSH_MSG_KEXINIT`). The server sends it in the clear right after the version exchange, so no login or key exchange takes place
+- Post-quantum key exchange (`mlkem768x25519-sha256`, `sntrup761x25519-sha512`) is reported as safe. Classical methods offered alongside it for older clients are listed as low-severity fallbacks, and a server offering only classical methods is critical
+- Host key algorithms (Ed25519, ECDSA, RSA): quantum-vulnerable, critical
+- Classically weak legacy algorithms still offered (`diffie-hellman-group1-sha1`, `ssh-dss`, `ssh-rsa`, 3DES, `hmac-md5`, …) are reported as medium
+
+In SSH the client's preference order decides which key exchange is used, so the server only has to *offer* a post-quantum method. Clients need OpenSSH ≥ 9.9 to pick ML-KEM. Some systems' bundled ssh configs (for example macOS's `/etc/ssh/crypto.conf`) push classical `ecdh-sha2-nistp256` ahead of it, so check your clients too: `ssh -G host | grep kexalgorithms`.
 
 Network findings have 100% confidence (observed facts, not pattern matches) and appear alongside code findings in all output formats.
 
