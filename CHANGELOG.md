@@ -5,10 +5,8 @@
 
 ### Features
 
-* flag smallest ML-KEM/ML-DSA parameter sets and Classic McEliece ([609ec8f](https://github.com/PQCWorld/pqaudit/commit/609ec8f0f87031e268dc0475c19781b1c4020035))
 * flag smallest ML-KEM/ML-DSA parameter sets and Classic McEliece ([426b1f6](https://github.com/PQCWorld/pqaudit/commit/426b1f6b54fb0686deea1f35f526ab2846f01fb7))
 * PQC 2026 detection update, certificate scanning and compliance presets ([f8907cf](https://github.com/PQCWorld/pqaudit/commit/f8907cf1d3f1dc49e57633d169edf06ba8d37120))
-* read SSH KEXINIT to detect post-quantum key exchange support ([c23b778](https://github.com/PQCWorld/pqaudit/commit/c23b7781229ce3f1ab8f032d926b3b4fa2745f8e))
 * read SSH KEXINIT to detect post-quantum key exchange support ([56f23a9](https://github.com/PQCWorld/pqaudit/commit/56f23a9a3052b19c45c057cc7d029375ed4c16fa))
 
 
@@ -25,7 +23,6 @@
 
 ### Documentation
 
-* replace Why now with a dated PQC chronology ([11a737e](https://github.com/PQCWorld/pqaudit/commit/11a737e9ba2a2e6fa9a6cabfd9cc11c6e3283066))
 * replace Why now with a dated PQC chronology ([18ea43b](https://github.com/PQCWorld/pqaudit/commit/18ea43b1def4a057e2410c64b24db583fa17dc66))
 
 ## [0.5.0](https://github.com/PQCWorld/pqaudit/compare/v0.4.0...v0.5.0) (2026-04-07)
