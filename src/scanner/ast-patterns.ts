@@ -13,8 +13,10 @@ export interface CryptoCallPattern {
   type: "crypto-call";
   /** Method name, e.g. "createHash", "generateKeyPairSync" */
   methodName: string;
-  /** Algorithm string arguments to match (case-insensitive) */
+  /** Algorithm string arguments to match (case-insensitive). Empty = any call. */
   algorithmArgs: string[];
+  /** How algorithmArgs are compared to the argument (default: "prefix") */
+  match?: "prefix" | "contains";
   /** Rule ID to emit */
   ruleId: string;
   confidence: number;
@@ -59,21 +61,48 @@ export const IMPORT_PATTERNS: ImportPattern[] = [
 // --- Crypto API call patterns: detect crypto.createHash("md5"), etc. ---
 
 export const CRYPTO_CALL_PATTERNS: CryptoCallPattern[] = [
+  // Hashes. Order matters: "sha3-" must not swallow "sha384".
   { type: "crypto-call", methodName: "createHash", algorithmArgs: ["md5"], ruleId: "MD5_USAGE", confidence: 0.95 },
-  { type: "crypto-call", methodName: "createHash", algorithmArgs: ["sha1"], ruleId: "SHA1_USAGE", confidence: 0.95 },
-  { type: "crypto-call", methodName: "createHash", algorithmArgs: ["sha256"], ruleId: "SHA256_SAFE", confidence: 0.95 },
-  { type: "crypto-call", methodName: "createHash", algorithmArgs: ["sha3"], ruleId: "SHA3_SAFE", confidence: 0.95 },
-  { type: "crypto-call", methodName: "createCipheriv", algorithmArgs: ["aes-128-cbc", "aes-128-gcm", "aes-128-ctr"], ruleId: "AES_128", confidence: 0.95 },
-  { type: "crypto-call", methodName: "createCipheriv", algorithmArgs: ["aes-256-gcm", "aes-256-cbc", "aes-256-ctr"], ruleId: "AES_256", confidence: 0.95 },
+  { type: "crypto-call", methodName: "createHash", algorithmArgs: ["sha1", "sha-1"], ruleId: "SHA1_USAGE", confidence: 0.95 },
+  { type: "crypto-call", methodName: "createHash", algorithmArgs: ["sha256", "sha-256"], ruleId: "SHA256_SAFE", confidence: 0.95 },
+  { type: "crypto-call", methodName: "createHash", algorithmArgs: ["sha384", "sha-384", "sha512", "sha-512"], ruleId: "SHA384_SHA512_SAFE", confidence: 0.95 },
+  { type: "crypto-call", methodName: "createHash", algorithmArgs: ["sha3-", "shake"], ruleId: "SHA3_SAFE", confidence: 0.95 },
+
+  // Symmetric ciphers
+  { type: "crypto-call", methodName: "createCipheriv", algorithmArgs: ["aes-128-", "aes128", "id-aes128-"], ruleId: "AES_128", confidence: 0.95 },
+  { type: "crypto-call", methodName: "createCipheriv", algorithmArgs: ["aes-256-", "aes256", "id-aes256-"], ruleId: "AES_256", confidence: 0.95 },
   { type: "crypto-call", methodName: "createCipheriv", algorithmArgs: ["chacha20-poly1305"], ruleId: "CHACHA20", confidence: 0.95 },
-  { type: "crypto-call", methodName: "createCipheriv", algorithmArgs: ["des", "des-cbc", "des-ede3", "des3"], ruleId: "DES_3DES", confidence: 0.95 },
-  { type: "crypto-call", methodName: "generateKeyPairSync", algorithmArgs: ["rsa"], ruleId: "RSA_KEY_GEN", confidence: 0.96 },
-  { type: "crypto-call", methodName: "generateKeyPair", algorithmArgs: ["rsa"], ruleId: "RSA_KEY_GEN", confidence: 0.96 },
-  { type: "crypto-call", methodName: "generateKeyPairSync", algorithmArgs: ["ec", "ed25519"], ruleId: "ED25519_USAGE", confidence: 0.96 },
-  { type: "crypto-call", methodName: "generateKeyPair", algorithmArgs: ["ec", "ed25519"], ruleId: "ED25519_USAGE", confidence: 0.96 },
-  { type: "crypto-call", methodName: "generateKeyPairSync", algorithmArgs: ["dsa"], ruleId: "DSA_USAGE", confidence: 0.96 },
-  { type: "crypto-call", methodName: "createECDH", algorithmArgs: ["secp256k1", "prime256v1", "secp384r1", "secp521r1"], ruleId: "ECDH_KEY_EXCHANGE", confidence: 0.96 },
+  { type: "crypto-call", methodName: "createCipheriv", algorithmArgs: ["des"], ruleId: "DES_3DES", confidence: 0.95 },
+
+  // Key generation — the first argument is the key type
+  ...(["generateKeyPair", "generateKeyPairSync"] as const).flatMap((methodName): CryptoCallPattern[] => [
+    { type: "crypto-call", methodName, algorithmArgs: ["rsa"], ruleId: "RSA_KEY_GEN", confidence: 0.96 },
+    { type: "crypto-call", methodName, algorithmArgs: ["ec"], ruleId: "ECDSA_USAGE", confidence: 0.96 },
+    { type: "crypto-call", methodName, algorithmArgs: ["ed25519", "ed448"], ruleId: "ED25519_USAGE", confidence: 0.96 },
+    { type: "crypto-call", methodName, algorithmArgs: ["x25519", "x448"], ruleId: "ECDH_KEY_EXCHANGE", confidence: 0.96 },
+    { type: "crypto-call", methodName, algorithmArgs: ["dsa"], ruleId: "DSA_USAGE", confidence: 0.96 },
+    { type: "crypto-call", methodName, algorithmArgs: ["dh"], ruleId: "DH_KEY_EXCHANGE", confidence: 0.96 },
+    // Node 24.7+ (OpenSSL 3.5) post-quantum key types
+    { type: "crypto-call", methodName, algorithmArgs: ["ml-kem"], ruleId: "ML_KEM", confidence: 0.96 },
+    { type: "crypto-call", methodName, algorithmArgs: ["ml-dsa"], ruleId: "ML_DSA", confidence: 0.96 },
+    { type: "crypto-call", methodName, algorithmArgs: ["slh-dsa"], ruleId: "SLH_DSA", confidence: 0.96 },
+  ]),
+
+  // Signatures: createSign("RSA-SHA256") is RSA, not a "safe" SHA-256 (issue #13).
+  // A digest-only name ("SHA256") means the key decides — RSA, DSA or ECDSA,
+  // all quantum-vulnerable — so the catch-all (no algorithmArgs) comes last.
+  ...(["createSign", "createVerify"] as const).flatMap((methodName): CryptoCallPattern[] => [
+    { type: "crypto-call", methodName, algorithmArgs: ["rsa"], match: "contains", ruleId: "RSA_SIGN", confidence: 0.96 },
+    { type: "crypto-call", methodName, algorithmArgs: ["ecdsa"], match: "contains", ruleId: "ECDSA_USAGE", confidence: 0.96 },
+    { type: "crypto-call", methodName, algorithmArgs: ["dsa"], match: "contains", ruleId: "DSA_USAGE", confidence: 0.96 },
+    { type: "crypto-call", methodName, algorithmArgs: [], ruleId: "GENERIC_SIGNATURE", confidence: 0.9 },
+  ]),
+
+  // Key exchange / encryption
+  { type: "crypto-call", methodName: "createECDH", algorithmArgs: [], ruleId: "ECDH_KEY_EXCHANGE", confidence: 0.96 },
   { type: "crypto-call", methodName: "createDiffieHellman", algorithmArgs: [], ruleId: "DH_KEY_EXCHANGE", confidence: 0.95 },
+  { type: "crypto-call", methodName: "createDiffieHellmanGroup", algorithmArgs: [], ruleId: "DH_KEY_EXCHANGE", confidence: 0.95 },
+  { type: "crypto-call", methodName: "getDiffieHellman", algorithmArgs: [], ruleId: "DH_KEY_EXCHANGE", confidence: 0.95 },
   { type: "crypto-call", methodName: "publicEncrypt", algorithmArgs: [], ruleId: "RSA_ENCRYPT", confidence: 0.95 },
   { type: "crypto-call", methodName: "privateDecrypt", algorithmArgs: [], ruleId: "RSA_ENCRYPT", confidence: 0.95 },
 ];

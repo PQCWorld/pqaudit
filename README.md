@@ -13,7 +13,7 @@ pqaudit detects usage of RSA, ECDSA, Ed25519, ECDH, DH, and other algorithms bro
 
 ## Why now
 
-On March 31, 2026, Google published research showing that breaking ECDSA-256 requires [20x fewer qubits than previously estimated](https://research.google/blog/safeguarding-cryptocurrency-by-disclosing-quantum-vulnerabilities-responsibly/) — roughly 1,200 logical qubits and under 500,000 physical qubits. NSA's CNSA 2.0 mandates PQC for new national security systems by 2027. The migration window is open but closing.
+On March 31, 2026, Google published research showing that breaking ECDSA-256 requires [20x fewer qubits than previously estimated](https://research.google/blog/safeguarding-cryptocurrency-by-disclosing-quantum-vulnerabilities-responsibly/) — roughly 1,200 logical qubits and under 500,000 physical qubits. NSA's CNSA 2.0 requires new national security system acquisitions to be compliant from January 1, 2027. NIST IR 8547 (final, October 2026) deprecates all quantum-vulnerable public-key algorithms after 2030 and disallows them after 2035, and the EU roadmap expects high-risk systems migrated by end-2030. Meanwhile hybrid ML-KEM key exchange is already the default in OpenSSL 3.5, OpenSSH 10, Go 1.24 and every major browser. The migration window is open but closing.
 
 ## Install
 
@@ -80,7 +80,30 @@ pqaudit --scan-endpoint example.com:443 --scan-endpoint example.com:22
 | `--rules <path>` | Path to custom rules YAML file | built-in rules |
 | `--scan-endpoint <endpoints...>` | TLS/SSH endpoints to probe (`host:port`) | none |
 | `--network-timeout <ms>` | Network connection timeout | `5000` |
-| `--ci` | Exit code 1 if critical or high findings exist | off |
+| `--policy <file\|preset>` | Policy YAML, or a built-in preset: `cnsa-2.0`, `nist-ir-8547`, `eu-pqc-roadmap` | none |
+| `--list-policies` | List built-in policy presets | |
+| `--sbom <file>` | Enrich an existing CycloneDX/SPDX SBOM with findings | none |
+| `--ci` | Exit code 1 if critical or high findings exist, 2 if a policy blocks | off |
+
+### Compliance presets
+
+```bash
+pqaudit . --policy cnsa-2.0 --ci        # NSA CNSA 2.0 (blocks from 2027-01-01)
+pqaudit . --policy nist-ir-8547 --ci    # NIST IR 8547 (deprecated 2030, disallowed 2035)
+pqaudit . --policy eu-pqc-roadmap --ci  # EU PQC roadmap (high-risk by end-2030)
+```
+
+Presets live in [`policies/`](policies/). Each one warns today and escalates to `block` on its deadline (`block_after`). Copy one and edit it to match your organization's dates. Set `include_safe: true` on a policy to check quantum-resistant findings too. CNSA 2.0 uses this to reject SHA-256 and to ask for review of ML-KEM-768 vs. ML-KEM-1024.
+
+### Suppressing findings
+
+```js
+const etag = createHash("md5");            // pqaudit-ignore MD5_USAGE -- cache key only
+// pqaudit-ignore-next-line DES_3DES -- legacy HSM interop, tracked in SEC-142
+const c = createCipheriv("des-ede3-cbc", key, iv);
+```
+
+Leave out the rule IDs to suppress every rule on that line. Text after `--` is a free-form reason.
 
 ## Example output
 
@@ -123,8 +146,10 @@ pqaudit --scan-endpoint example.com:443 --scan-endpoint example.com:22
 |-----------|--------|-------------|
 | RSA (any key size) | Shor's algorithm | ML-KEM-768 / ML-DSA-65 |
 | ECDSA / Ed25519 | Shor's on elliptic curves | ML-DSA-65 (FIPS 204) |
-| ECDH / X25519 / DH | Shor's on key exchange | ML-KEM-768 (FIPS 203) |
+| ECDH / X25519 / DH | Shor's on key exchange | ML-KEM-768 (FIPS 203) / X25519MLKEM768 |
 | DSA | Shor's algorithm | ML-DSA-65 (FIPS 204) |
+| X.509 certificates & PEM keys (RSA/EC/Ed25519) | Decoded key type, size and expiry; flags certs valid past NIST's 2030/2035 deadlines | ML-DSA / composite certificates |
+| Cloud KMS / Terraform key specs (`RSA_2048`, `ECC_NIST_P256`, `tls_private_key`) | Shor's algorithm | ML-DSA / ML-KEM key specs |
 
 ### High (weakened by quantum or outdated protocols)
 
@@ -134,9 +159,18 @@ pqaudit --scan-endpoint example.com:443 --scan-endpoint example.com:22
 | TLS 1.0/1.1, SSLv3 | Deprecated protocols | TLS 1.3 |
 | SSH (detected via network) | DH/ECDH key exchange | PQ hybrid key exchange |
 
+### Low (review)
+
+| Finding | Why |
+|---------|-----|
+| Pre-standard Kyber / Dilithium / SPHINCS+, `X25519Kyber768Draft00` | Round-3 variants are not interoperable with FIPS 203/204/205. Browsers and servers dropped the draft Kyber codepoint |
+| Classical group listed *after* a hybrid PQ group (`X25519MLKEM768:X25519`) | Interoperability fallback, which is the recommended migration posture. Remove it once all peers support PQ |
+
 ### Safe (already quantum-resistant)
 
-ML-KEM (Kyber), ML-DSA (Dilithium), SLH-DSA (SPHINCS+), AES-256, ChaCha20-Poly1305, SHA-256, SHA-3
+ML-KEM (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205), hybrid key exchange (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, mlkem768x25519-sha256, sntrup761x25519-sha512), composite ML-DSA, FN-DSA (draft FIPS 206), HQC, LMS/XMSS, FrodoKEM / Classic McEliece, AES-256, ChaCha20-Poly1305, SHA-256, SHA-384/512, SHA-3
+
+When matches overlap on a line, the most specific one wins. `RSA-SHA256` is an RSA signature, not a "safe SHA-256", and `X25519MLKEM768` is a hybrid PQ group, not vulnerable X25519.
 
 ## Output formats
 
@@ -176,7 +210,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
       - run: npx pqaudit . --format sarif --output pqaudit.sarif --ci
       - uses: github/codeql-action/upload-sarif@v3
         if: always()
@@ -256,7 +290,8 @@ pqaudit uses four detection methods:
 - **L0 (regex)**: Pattern matching across all supported languages and config files
 - **L1 (AST)**: Tree-sitter parsing for JS/TS — detects actual imports, function calls, API usage (0.95-0.98 confidence)
 - **Dependency**: Manifest file scanning across npm, Cargo, Go, pip, and Gradle/Maven
-- **Network**: Live TLS/SSH endpoint probing for cipher suites and certificate algorithms (100% confidence)
+- **Certificate**: Decodes X.509 certificates (PEM and DER) and SPKI/PKCS#8 keys for key type, size and expiry. ML-DSA/ML-KEM/SLH-DSA keys are recognized by OID even where the local OpenSSL predates 3.5
+- **Network**: Live TLS/SSH endpoint probing for cipher suites, the negotiated TLS 1.3 key-exchange group, and certificate algorithms (100% confidence). The probe offers X25519MLKEM768 when Node is linked against OpenSSL ≥ 3.5 (Node 24+). TLS 1.3 with plain X25519 is reported as quantum-vulnerable (harvest now, decrypt later). Use Node 24+ for network scans: Node 22 can negotiate the hybrid group, but it can't report the group's name, so the result is shown as unconfirmed
 
 Planned:
 
@@ -271,6 +306,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on submitting rules, bug f
 - [NIST FIPS 203 — ML-KEM](https://csrc.nist.gov/pubs/fips/203/final)
 - [NIST FIPS 204 — ML-DSA](https://csrc.nist.gov/pubs/fips/204/final)
 - [NIST FIPS 205 — SLH-DSA](https://csrc.nist.gov/pubs/fips/205/final)
+- [NIST IR 8547 — Transition to PQC Standards](https://csrc.nist.gov/pubs/ir/8547)
+- [EU Coordinated Implementation Roadmap for PQC](https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography)
+- [OpenSSH post-quantum cryptography](https://www.openssh.com/pq.html)
 - [NSA CNSA 2.0 Timeline](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF)
 - [CycloneDX CBOM Specification](https://cyclonedx.org/capabilities/cbom/)
 - [Google PQC Migration Timeline (March 2026)](https://blog.google/innovation-and-ai/technology/safety-security/cryptography-migration-timeline/)

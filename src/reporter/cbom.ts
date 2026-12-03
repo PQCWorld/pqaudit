@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Finding, ScanResult } from "../types.js";
+import { VERSION } from "../version.js";
 
 /**
  * Generate a CycloneDX 1.6 CBOM (Cryptographic Bill of Materials)
@@ -21,7 +22,7 @@ export function formatCbom(result: ScanResult): string {
           {
             type: "application",
             name: "pqaudit",
-            version: "0.1.0",
+            version: VERSION,
             description:
               "Post-quantum cryptography readiness scanner",
           },

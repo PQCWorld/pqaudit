@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { evaluatePolicies } from "./evaluator.js";
+import { evaluatePolicies, algorithmMatches } from "./evaluator.js";
+import { loadPolicies, listPresets } from "./loader.js";
 import type { Finding, Policy } from "../types.js";
 
 function makeFinding(overrides: Partial<Finding> = {}): Finding {
@@ -125,5 +126,58 @@ describe("policy evaluator", () => {
     expect(warn?.action).toBe("warn");
     expect(warn?.message).toBe("RSA is deprecated");
     expect(block?.action).toBe("block");
+  });
+});
+
+describe("policy evaluator — escalation, safe findings, token matching", () => {
+  it("escalates a warn policy to block after block_after", () => {
+    const past: Policy[] = [{ id: "p", algorithm: "RSA", action: "warn", block_after: "2000-01-01" }];
+    const future: Policy[] = [{ id: "p", algorithm: "RSA", action: "warn", block_after: "2999-01-01" }];
+    expect(evaluatePolicies(past, [makeFinding()])[0].action).toBe("block");
+    expect(evaluatePolicies(future, [makeFinding()])[0].action).toBe("warn");
+  });
+
+  it("evaluates safe findings only when include_safe is set", () => {
+    const sha256 = makeFinding({ algorithm: "SHA-256", severity: "safe", category: "hash" });
+    const base: Policy = { id: "cnsa-hash", algorithm: "SHA-256", action: "warn" };
+    expect(evaluatePolicies([base], [sha256])).toHaveLength(0);
+    expect(evaluatePolicies([{ ...base, include_safe: true }], [sha256])).toHaveLength(1);
+  });
+
+  it("matches algorithms on token boundaries", () => {
+    expect(algorithmMatches("RSA/ECDSA/DSA", "RSA")).toBe(true);
+    expect(algorithmMatches("secp256k1 (ECDSA)", "ECDSA")).toBe(true);
+    expect(algorithmMatches("SPHINCS+ (pre-standard)", "SPHINCS+")).toBe(true);
+    expect(algorithmMatches("SHA-384/512", "SHA-3")).toBe(false);
+    expect(algorithmMatches("ECDSA", "DSA")).toBe(false);
+  });
+});
+
+describe("policy presets", () => {
+  it.each(["cnsa-2.0", "nist-ir-8547", "eu-pqc-roadmap"])("loads %s", (name) => {
+    const policies = loadPolicies(name);
+    expect(policies.length).toBeGreaterThan(0);
+    for (const p of policies) {
+      expect(["warn", "block"]).toContain(p.action);
+    }
+  });
+
+  it("lists presets and rejects unknown names", () => {
+    expect(listPresets()).toEqual(expect.arrayContaining(["cnsa-2.0", "nist-ir-8547", "eu-pqc-roadmap"]));
+    expect(() => loadPolicies("no-such-preset")).toThrow(/available: /);
+  });
+
+  it("CNSA 2.0 flags SHA-256 and RSA, NIST IR 8547 does not flag AES-128", () => {
+    const findings = [
+      makeFinding({ algorithm: "RSA" }),
+      makeFinding({ algorithm: "SHA-256", severity: "safe", category: "hash" }),
+      makeFinding({ algorithm: "AES-128", severity: "high", category: "symmetric" }),
+    ];
+    const cnsa = evaluatePolicies(loadPolicies("cnsa-2.0"), findings).map((v) => v.finding.algorithm);
+    expect(cnsa).toEqual(expect.arrayContaining(["RSA", "SHA-256", "AES-128"]));
+    const nist = evaluatePolicies(loadPolicies("nist-ir-8547"), findings).map((v) => v.finding.algorithm);
+    expect(nist).toContain("RSA");
+    expect(nist).not.toContain("AES-128");
+    expect(nist).not.toContain("SHA-256");
   });
 });

@@ -8,6 +8,8 @@ import { formatJson } from "./reporter/json.js";
 import { formatCbom } from "./reporter/cbom.js";
 import { formatSarif } from "./reporter/sarif.js";
 import { formatHtml } from "./reporter/html.js";
+import { listPresets } from "./policy/loader.js";
+import { VERSION } from "./version.js";
 import type { EndpointSpec, ScanConfig, Severity } from "./types.js";
 
 const program = new Command();
@@ -17,7 +19,7 @@ program
   .description(
     "Scan codebases for quantum-vulnerable cryptography and generate a Cryptographic Bill of Materials (CBOM)",
   )
-  .version("0.1.0")
+  .version(VERSION)
   .argument("[target]", "Directory to scan", ".")
   .option(
     "-f, --format <format>",
@@ -39,11 +41,20 @@ program
   .option("--no-dedupe", "Show all occurrences instead of collapsing duplicates")
   .option("--sbom <file>", "Path to existing SBOM (CycloneDX or SPDX JSON) to enrich")
   .option("--sbom-format <format>", "SBOM format: cyclonedx, spdx (auto-detected if omitted)")
-  .option("--policy <file>", "Path to policy YAML file for compliance checking")
+  .option(
+    "--policy <file|preset>",
+    `Policy YAML file, or a built-in preset: ${listPresets().join(", ")}`,
+  )
+  .option("--list-policies", "List built-in compliance policy presets and exit")
   .option("--scan-endpoint <endpoints...>", "TLS/SSH endpoints to probe (host:port)")
   .option("--network-timeout <ms>", "Network connection timeout in ms", "5000")
   .option("--ci", "Exit with code 1 if critical/high findings exist")
   .action(async (target: string, opts) => {
+    if (opts.listPolicies) {
+      for (const p of listPresets()) console.log(p);
+      return;
+    }
+
     const endpoints: EndpointSpec[] | undefined = opts.scanEndpoint?.map(
       (ep: string): EndpointSpec => {
         // Support tls:// and ssh:// prefixes
@@ -81,7 +92,13 @@ program
       policyFile: opts.policy,
     };
 
-    const result = await scan(config);
+    let result;
+    try {
+      result = await scan(config);
+    } catch (err) {
+      console.error(`pqaudit: ${(err as Error).message}`);
+      process.exit(3);
+    }
 
     // If SBOM enrichment was done, output the enriched SBOM instead of normal format
     if (result.enrichedSbom) {

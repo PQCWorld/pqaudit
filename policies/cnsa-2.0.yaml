@@ -1,0 +1,63 @@
+# NSA CNSA 2.0 — Commercial National Security Algorithm Suite 2.0
+#
+# Usage:  pqaudit --policy cnsa-2.0 --ci
+#
+# Approved algorithms: ML-KEM-1024, ML-DSA-87, LMS / XMSS (software and
+# firmware signing), AES-256, SHA-384 / SHA-512. Nothing else, including
+# lower ML-KEM/ML-DSA parameter sets, SLH-DSA, ChaCha20 and SHA-256.
+#
+# Key dates (CNSSP 15 / NSA CNSA 2.0 FAQ):
+#   2027-01-01  new National Security System acquisitions must be CNSA 2.0
+#               compliant (unless otherwise noted) — this preset blocks from then
+#   2030        software/firmware signing and networking equipment: exclusive use
+#   2033        browsers, servers, cloud services, operating systems: exclusive use
+#   2035        all NSS quantum-resistant
+#
+# pqaudit cannot always tell ML-KEM-768 from ML-KEM-1024 (or ML-DSA-65 from
+# ML-DSA-87), so parameter-set checks are warnings for manual review.
+# Verify dates against https://media.defense.gov (CNSA 2.0 FAQ) and copy/edit
+# this file for your programme.
+
+policies:
+  - id: cnsa2-quantum-vulnerable
+    description: "Quantum-vulnerable public-key algorithm (not CNSA 2.0)"
+    severity: critical
+    category: [kem, signature]
+    action: warn
+    block_after: 2027-01-01
+    message: "Not CNSA 2.0 — use ML-KEM-1024 / ML-DSA-87 (LMS/XMSS for firmware signing). New NSS acquisitions must comply from 2027-01-01"
+
+  - id: cnsa2-aes-128
+    description: "AES-128 (CNSA requires AES-256)"
+    algorithm: AES-128
+    action: block
+    message: "CNSA requires AES-256"
+
+  - id: cnsa2-hash-strength
+    description: "SHA-256 / SHA-3 (CNSA 2.0 requires SHA-384 or SHA-512)"
+    algorithm: [SHA-256, SHA-3]
+    include_safe: true
+    action: warn
+    block_after: 2027-01-01
+    message: "CNSA 2.0 requires SHA-384 or SHA-512 (SHA-3 only inside hardware)"
+
+  - id: cnsa2-unapproved-pqc-or-symmetric
+    description: "Quantum-resistant but outside the CNSA 2.0 suite"
+    algorithm: [SLH-DSA, FN-DSA, HQC, Alternative PQ KEM, ChaCha20]
+    include_safe: true
+    action: warn
+    block_after: 2027-01-01
+    message: "Not in CNSA 2.0 — approved are ML-KEM-1024, ML-DSA-87, LMS/XMSS, AES-256, SHA-384/512"
+
+  - id: cnsa2-parameter-set
+    description: "ML-KEM / ML-DSA / hybrid — confirm CNSA 2.0 parameter set"
+    algorithm: [ML-KEM, ML-DSA, Hybrid PQ KEM, Composite ML-DSA]
+    include_safe: true
+    action: warn
+    message: "CNSA 2.0 requires ML-KEM-1024 and ML-DSA-87 (X25519MLKEM768 uses ML-KEM-768; SecP384r1MLKEM1024 qualifies)"
+
+  - id: cnsa2-legacy
+    description: "Classically broken or pre-standard algorithms"
+    algorithm: [MD5, SHA-1, 3DES, Kyber, Dilithium, SPHINCS+]
+    action: block
+    message: "Not permitted in National Security Systems"

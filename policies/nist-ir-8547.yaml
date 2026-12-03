@@ -1,0 +1,57 @@
+# NIST IR 8547 — Transition to Post-Quantum Cryptography Standards
+#
+# Usage:  pqaudit --policy nist-ir-8547 --ci
+#
+# The final report (October 2026) deprecates every quantum-vulnerable
+# public-key algorithm (RSA, ECDSA, EdDSA, ECDH, DH, DSA) after 2030 and
+# disallows it after 2035, regardless of key size. The 2024 draft had let
+# 128-bit-security parameters (RSA-3072, P-256, Ed25519) skip deprecation;
+# the final report removed that exception. Hybrid PQ/traditional schemes are
+# not targeted by the 2035 disallowance.
+#
+# AES-128 and SHA-256 remain acceptable under NIST guidance, so this preset
+# does not flag them (pqaudit's own "high" severity for AES-128 is stricter).
+#
+# Dates are as reported at the time of writing — verify against
+# https://csrc.nist.gov/pubs/ir/8547 and copy/edit this file for your org.
+
+policies:
+  - id: nist-quantum-vulnerable-public-key
+    description: "Quantum-vulnerable public-key algorithm (NIST IR 8547)"
+    severity: critical
+    category: [kem, signature]
+    action: warn
+    block_after: 2031-01-01
+    message: "Deprecated after 2030 and disallowed after 2035 under NIST IR 8547 — migrate to ML-KEM (FIPS 203) / ML-DSA (FIPS 204), or a hybrid"
+
+  - id: nist-legacy-symmetric
+    description: "Triple-DES encryption (disallowed since 2024, SP 800-131A Rev. 2)"
+    algorithm: 3DES
+    action: block
+    message: "TDEA/3DES encryption is disallowed — use AES-256"
+
+  - id: nist-md5
+    description: "MD5 is not an approved hash function"
+    algorithm: MD5
+    action: block
+    message: "MD5 is not approved — use SHA-256, SHA-384/512 or SHA-3"
+
+  - id: nist-sha1
+    description: "SHA-1 (NIST phases it out completely by 2030-12-31)"
+    algorithm: SHA-1
+    action: warn
+    block_after: 2031-01-01
+    message: "SHA-1 is already disallowed for signatures and is being withdrawn entirely by end of 2030"
+
+  - id: nist-pre-standard-pqc
+    description: "Pre-standard PQC (round-3 Kyber / Dilithium / SPHINCS+) is not FIPS-approved"
+    algorithm: ["Kyber", "Dilithium", "SPHINCS+"]
+    action: warn
+    message: "Use the FIPS 203/204/205 algorithms (ML-KEM, ML-DSA, SLH-DSA) — round-3 variants are not interoperable"
+
+  - id: nist-fn-dsa-draft
+    description: "FN-DSA (Falcon) — FIPS 206 not yet final"
+    algorithm: FN-DSA
+    include_safe: true
+    action: warn
+    message: "FIPS 206 was still unpublished as of late 2026 — use ML-DSA (FIPS 204) in production until it is final"
