@@ -43,7 +43,7 @@ policies:
 
   - id: cnsa2-unapproved-pqc-or-symmetric
     description: "Quantum-resistant but outside the CNSA 2.0 suite"
-    algorithm: [SLH-DSA, FN-DSA, HQC, Alternative PQ KEM, ChaCha20]
+    algorithm: [SLH-DSA, FN-DSA, HQC, Alternative PQ KEM, Classic McEliece, ChaCha20]
     include_safe: true
     action: warn
     block_after: 2027-01-01
@@ -58,6 +58,6 @@ policies:
 
   - id: cnsa2-legacy
     description: "Classically broken or pre-standard algorithms"
-    algorithm: [MD5, SHA-1, 3DES, Kyber, Dilithium, SPHINCS+]
+    algorithm: [MD5, SHA-1, 3DES, Kyber, Dilithium, SPHINCS+, ML-KEM-512, ML-DSA-44]
     action: block
     message: "Not permitted in National Security Systems"

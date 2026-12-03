@@ -27,6 +27,8 @@ export interface KeyAnalysis {
   detail: string;
   quantumVulnerable: boolean;
   category: Finding["category"];
+  /** ML-KEM-512 / ML-DSA-44: quantum-resistant, but the lowest security level */
+  smallestParameterSet?: boolean;
 }
 
 const CURVE_NAMES: Record<string, string> = {
@@ -84,10 +86,22 @@ export function analyzeKey(key: KeyObject): KeyAnalysis | null {
   // Node ≥ 24.7 with OpenSSL ≥ 3.5 reports "ml-dsa-65", "ml-kem-768", "slh-dsa-sha2-128s", ...
   const t = type;
   if (t.startsWith("ml-dsa")) {
-    return { algorithm: "ML-DSA", detail: t.toUpperCase(), quantumVulnerable: false, category: "signature" };
+    return {
+      algorithm: "ML-DSA",
+      detail: t.toUpperCase(),
+      quantumVulnerable: false,
+      category: "signature",
+      smallestParameterSet: t === "ml-dsa-44",
+    };
   }
   if (t.startsWith("ml-kem")) {
-    return { algorithm: "ML-KEM", detail: t.toUpperCase(), quantumVulnerable: false, category: "kem" };
+    return {
+      algorithm: "ML-KEM",
+      detail: t.toUpperCase(),
+      quantumVulnerable: false,
+      category: "kem",
+      smallestParameterSet: t === "ml-kem-512",
+    };
   }
   if (t.startsWith("slh-dsa")) {
     return { algorithm: "SLH-DSA", detail: t.toUpperCase(), quantumVulnerable: false, category: "signature" };
@@ -102,10 +116,10 @@ export function analyzeKey(key: KeyObject): KeyAnalysis | null {
  */
 const NIST_OID_PREFIX = Buffer.from([0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04]);
 const PQ_OIDS: Record<string, KeyAnalysis> = {
-  "3.17": { algorithm: "ML-DSA", detail: "ML-DSA-44", quantumVulnerable: false, category: "signature" },
+  "3.17": { algorithm: "ML-DSA", detail: "ML-DSA-44", quantumVulnerable: false, category: "signature", smallestParameterSet: true },
   "3.18": { algorithm: "ML-DSA", detail: "ML-DSA-65", quantumVulnerable: false, category: "signature" },
   "3.19": { algorithm: "ML-DSA", detail: "ML-DSA-87", quantumVulnerable: false, category: "signature" },
-  "4.1": { algorithm: "ML-KEM", detail: "ML-KEM-512", quantumVulnerable: false, category: "kem" },
+  "4.1": { algorithm: "ML-KEM", detail: "ML-KEM-512", quantumVulnerable: false, category: "kem", smallestParameterSet: true },
   "4.2": { algorithm: "ML-KEM", detail: "ML-KEM-768", quantumVulnerable: false, category: "kem" },
   "4.3": { algorithm: "ML-KEM", detail: "ML-KEM-1024", quantumVulnerable: false, category: "kem" },
 };
@@ -155,16 +169,24 @@ function finding(
   line: number | undefined,
   snippet: string,
 ): Finding {
-  const severity: Severity = a.quantumVulnerable ? "critical" : "safe";
+  const severity: Severity = a.quantumVulnerable
+    ? "critical"
+    : a.smallestParameterSet
+      ? "low"
+      : "safe";
   return {
     ruleId,
-    description,
+    description: a.smallestParameterSet
+      ? `${description} — smallest parameter set; the Nov 2026 CIRG review recommends the highest security level the application supports`
+      : description,
     severity,
     category: a.category,
-    algorithm: a.algorithm,
+    algorithm: a.smallestParameterSet ? a.detail : a.algorithm,
     replacement: a.quantumVulnerable
       ? "Re-issue with ML-DSA (FIPS 204) or a composite ML-DSA certificate as your PKI/CA supports it"
-      : null,
+      : a.smallestParameterSet
+        ? `A larger ${a.algorithm} parameter set (${a.algorithm === "ML-KEM" ? "ML-KEM-768/1024" : "ML-DSA-65/87"})`
+        : null,
     effort: "moderate",
     location: { file, line, snippet },
     detectionMethod: "certificate",

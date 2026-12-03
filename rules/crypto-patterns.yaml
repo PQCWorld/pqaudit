@@ -486,6 +486,39 @@
     - 'P256Kyber768\w*'
     - 'kyber'
 
+- id: ML_KEM_512
+  description: "ML-KEM-512 — smallest ML-KEM parameter set. Not broken, but after the Nov 2026 structured-lattice results the CIRG review recommends choosing the highest security level each application can support"
+  severity: low
+  category: kem
+  algorithm: ML-KEM-512
+  replacement: ML-KEM-768 or ML-KEM-1024 (CNSA 2.0 requires ML-KEM-1024)
+  effort: trivial
+  languages: []
+  patterns:
+    - '\bml[-_]?kem[-_]?512\b'
+
+- id: ML_DSA_44
+  description: "ML-DSA-44 — smallest ML-DSA parameter set. Not broken, but after the Nov 2026 structured-lattice results the CIRG review recommends choosing the highest security level each application can support"
+  severity: low
+  category: signature
+  algorithm: ML-DSA-44
+  replacement: ML-DSA-65 or ML-DSA-87 (CNSA 2.0 requires ML-DSA-87)
+  effort: trivial
+  languages: []
+  patterns:
+    - '\bml[-_]?dsa[-_]?44\b'
+
+- id: CLASSIC_MCELIECE
+  description: "Classic McEliece — BSI advises against new deployments (Sep 2026) after significant cryptanalytic progress; no practical attack on recommended parameters yet. If kept, use only in a hybrid"
+  severity: low
+  category: kem
+  algorithm: Classic McEliece
+  replacement: ML-KEM-768/1024 or FrodoKEM; HQC once standardized
+  effort: moderate
+  languages: []
+  patterns:
+    - 'mceliece'
+
 - id: PRE_STANDARD_DILITHIUM
   description: "Dilithium — pre-standard name for what became ML-DSA (FIPS 204); round-3 Dilithium signatures do not verify under ML-DSA"
   severity: low
@@ -582,7 +615,7 @@
     - 'slhdsa'
 
 - id: FN_DSA
-  description: "FN-DSA (Falcon) — quantum-resistant, but FIPS 206 was still a draft as of late 2026; prefer ML-DSA in production until it is final"
+  description: "FN-DSA (Falcon) — quantum-resistant, but FIPS 206 was still a draft as of late 2026, and its NTRU-type structured lattice was not covered by the Nov 2026 CIRG assessment; prefer ML-DSA in production"
   severity: safe
   category: signature
   algorithm: FN-DSA
@@ -606,7 +639,7 @@
     - '\bHQC[-_]?KEM\b'
 
 - id: PQ_KEM_ALTERNATIVE
-  description: "Non-NIST post-quantum KEM (FrodoKEM, Classic McEliece, sntrup761) — quantum-resistant"
+  description: "Non-NIST post-quantum KEM (FrodoKEM, sntrup761) — quantum-resistant. FrodoKEM's unstructured lattices are unaffected by the Nov 2026 structured-lattice results"
   severity: safe
   category: kem
   algorithm: Alternative PQ KEM
@@ -615,8 +648,6 @@
   languages: []
   patterns:
     - 'frodo-?kem'
-    - '\bclassic-?mceliece'
-    - 'mceliece\d{4}'
     - 'sntrup761'
 
 - id: STATEFUL_HASH_SIG

@@ -283,3 +283,46 @@ describe("TLS 1.3 key exchange classification", () => {
     expect(classifyKeyExchange("tls://x:443", "X25519Kyber768Draft00", true).severity).toBe("low");
   });
 });
+
+describe("Nov 2026 lattice review and 2026 cryptanalysis updates", () => {
+  it.each([
+    ['import { ml_kem512 } from "@noble/post-quantum/ml-kem"', "ML_KEM_512"],
+    ['const kp = await subtle.generateKey("ML-KEM-512", true, ["encapsulateBits"])', "ML_KEM_512"],
+    ['customer_master_key_spec = "ML_DSA_44"', "ML_DSA_44"],
+    ["MLDSA44 signer = new MLDSA44()", "ML_DSA_44"],
+  ])("%s → %s (low), not a generic safe finding", (line, ruleId) => {
+    const found = scanFile("a.ts", "a.ts", rules, line);
+    expect(found.find((f) => f.ruleId === ruleId)?.severity).toBe("low");
+    expect(found.filter((f) => f.ruleId === "ML_KEM" || f.ruleId === "ML_DSA")
+      .every((f) => f.location.column !== found.find((x) => x.ruleId === ruleId)?.location.column)).toBe(true);
+  });
+
+  it.each(["ml_kem768.keygen()", "ML-KEM-1024", "ML_DSA_65", "ml-dsa-87"])("%s stays safe", (line) => {
+    const found = scanFile("a.ts", "a.ts", rules, line);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((f) => f.severity === "safe")).toBe(true);
+  });
+
+  it("AST classifies Node's ml-kem-512 / ml-dsa-44 key types", async () => {
+    const kem = await scanFileAST("a.js", "a.js", "crypto.generateKeyPairSync('ml-kem-512')", "javascript", rules);
+    const dsa = await scanFileAST("a.js", "a.js", "crypto.generateKeyPairSync('ml-dsa-44')", "javascript", rules);
+    expect(ids(kem)).toEqual(["ML_KEM_512"]);
+    expect(ids(dsa)).toEqual(["ML_DSA_44"]);
+  });
+
+  it("Classic McEliece is low (BSI advises against new deployments), FrodoKEM stays safe", () => {
+    const mce = scanFile("a.c", "a.c", rules, "OQS_KEM_new(OQS_KEM_alg_classic_mceliece_348864)");
+    expect(mce.find((f) => f.ruleId === "CLASSIC_MCELIECE")?.severity).toBe("low");
+    expect(mce.some((f) => f.ruleId === "PQ_KEM_ALTERNATIVE")).toBe(false);
+    const frodo = scanFile("a.c", "a.c", rules, "OQS_KEM_new(OQS_KEM_alg_frodokem_976_aes)");
+    expect(frodo.find((f) => f.ruleId === "PQ_KEM_ALTERNATIVE")?.severity).toBe("safe");
+  });
+
+  it("ML-DSA-44 / ML-KEM-512 keys in DER are flagged as smallest parameter sets", () => {
+    const oid = (last: number, arc: number) =>
+      Buffer.from([0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, arc, last]);
+    expect(analyzeDerOid(oid(0x11, 3))).toMatchObject({ detail: "ML-DSA-44", smallestParameterSet: true });
+    expect(analyzeDerOid(oid(0x01, 4))).toMatchObject({ detail: "ML-KEM-512", smallestParameterSet: true });
+    expect(analyzeDerOid(oid(0x12, 3))?.smallestParameterSet).toBeFalsy();
+  });
+});

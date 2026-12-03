@@ -181,3 +181,22 @@ describe("policy presets", () => {
     expect(nist).not.toContain("SHA-256");
   });
 });
+
+describe("policy presets — 2026 updates", () => {
+  const f = (algorithm: string, severity: Finding["severity"] = "low") =>
+    makeFinding({ algorithm, severity, category: "kem" });
+
+  it("CNSA 2.0 blocks ML-KEM-512 / ML-DSA-44 and flags Classic McEliece", () => {
+    const v = evaluatePolicies(loadPolicies("cnsa-2.0"), [f("ML-KEM-512"), f("ML-DSA-44"), f("Classic McEliece")]);
+    expect(v.filter((x) => x.action === "block").map((x) => x.finding.algorithm)).toEqual(
+      expect.arrayContaining(["ML-KEM-512", "ML-DSA-44"]),
+    );
+    expect(v.some((x) => x.finding.algorithm === "Classic McEliece")).toBe(true);
+  });
+
+  it.each(["nist-ir-8547", "eu-pqc-roadmap"])("%s warns on Classic McEliece and smallest parameter sets", (preset) => {
+    const v = evaluatePolicies(loadPolicies(preset), [f("ML-KEM-512"), f("Classic McEliece"), f("ML-KEM-768", "safe")]);
+    expect(v.map((x) => x.finding.algorithm).sort()).toEqual(["Classic McEliece", "ML-KEM-512"]);
+    expect(v.every((x) => x.action === "warn")).toBe(true);
+  });
+});

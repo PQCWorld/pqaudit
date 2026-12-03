@@ -82,7 +82,9 @@ export const CRYPTO_CALL_PATTERNS: CryptoCallPattern[] = [
     { type: "crypto-call", methodName, algorithmArgs: ["x25519", "x448"], ruleId: "ECDH_KEY_EXCHANGE", confidence: 0.96 },
     { type: "crypto-call", methodName, algorithmArgs: ["dsa"], ruleId: "DSA_USAGE", confidence: 0.96 },
     { type: "crypto-call", methodName, algorithmArgs: ["dh"], ruleId: "DH_KEY_EXCHANGE", confidence: 0.96 },
-    // Node 24.7+ (OpenSSL 3.5) post-quantum key types
+    // Node 24.7+ (OpenSSL 3.5) post-quantum key types; smallest sets first
+    { type: "crypto-call", methodName, algorithmArgs: ["ml-kem-512"], ruleId: "ML_KEM_512", confidence: 0.96 },
+    { type: "crypto-call", methodName, algorithmArgs: ["ml-dsa-44"], ruleId: "ML_DSA_44", confidence: 0.96 },
     { type: "crypto-call", methodName, algorithmArgs: ["ml-kem"], ruleId: "ML_KEM", confidence: 0.96 },
     { type: "crypto-call", methodName, algorithmArgs: ["ml-dsa"], ruleId: "ML_DSA", confidence: 0.96 },
     { type: "crypto-call", methodName, algorithmArgs: ["slh-dsa"], ruleId: "SLH_DSA", confidence: 0.96 },
